@@ -8,7 +8,7 @@
 
     Lampa.Manifest.plugins = {
         type: 'video',
-        version: '1.1.2',
+        version: '1.2.0',
         name: 'Dreamerscast',
         description: 'Онлайн просмотр релизов команды Dream Cast',
         component: 'dreamerscast'
@@ -20,6 +20,24 @@
         '.dreamerscast .dreamerscast__item.focus { background: rgba(255,255,255,.22); box-shadow: inset 0 0 0 .15em #fff; }'
     ].join('\n');
     document.head.appendChild(styles);
+
+    if (Lampa.SettingsApi) {
+        Lampa.SettingsApi.addComponent({
+            component: 'dreamerscast',
+            name: 'Dreamerscast',
+            icon: '<svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>'
+        });
+        Lampa.SettingsApi.addParam({
+            component: 'dreamerscast',
+            param: { name: 'dreamerscast_lampac', type: 'input', default: '' },
+            field: { name: 'Адрес Lampac', description: 'Для воспроизведения в браузере через медиапрокси' }
+        });
+        Lampa.SettingsApi.addParam({
+            component: 'dreamerscast',
+            param: { name: 'dreamerscast_media_token', type: 'input', default: '' },
+            field: { name: 'Токен CorsMedia', description: 'Токен из CorsMedia.tokens на вашем сервере Lampac' }
+        });
+    }
 
     function norm(s) {
         return (s || '').toLowerCase().replace(/ё/g, 'е').replace(/[^a-zа-я0-9]+/g, ' ').trim();
@@ -45,7 +63,7 @@
         var network = new Lampa.Reguest();
         var scroll = new Lampa.Scroll({ mask: true, over: true });
         var html = $('<div class="dreamerscast"></div>');
-        var items = [];
+        var streamRequest;
         var last;
         var movie = object.movie || {};
         var self = this;
@@ -131,64 +149,90 @@
         };
 
         this.parseRelease = function (str) {
-            var playlist = [];
+            var episodes = [];
             var m = str.match(/atob\(\s*["']([^"']+)["']\s*\)\s*\.split\(\s*["']\|\|\|\|["']\s*\)/);
-
-            if (m) {
-                try {
-                    atob(m[1]).split('||||').forEach(function (u) {
-                        u = u.trim();
-                        if (u) playlist.push(u);
-                    });
-                } catch (e) {
-                    console.log('Dreamerscast', e);
-                }
+            if (m && /^[a-z0-9+/]+={0,2}$/i.test(m[1]) && m[1].length % 4 === 0) {
+                atob(m[1]).split('||||').forEach(function (url, index) {
+                    url = url.trim();
+                    if (/^https:\/\/play\.dreamerscast\.com\/hls\/[^\s?#]+\.m3u8(?:\?[^\s#]*)?$/i.test(url)) {
+                        episodes.push({ number: index + 1, url: url });
+                    }
+                });
             }
+
+            if (!episodes.length) return this.empty('Dreamerscast не вернул видео для этого релиза');
 
             this.activity.loader(false);
             var rel = this.release;
-            var multi = playlist.length > 1;
-
-            var episodes = playlist.map(function (u, i) {
-                return { title: multi ? 'Серия ' + (i + 1) : (rel.russian || 'Смотреть'), url: u };
+            var multi = episodes.length > 1 || episodes[0].number > 1;
+            var queue = episodes.map(function (episode) {
+                return {
+                    title: multi ? 'Серия ' + episode.number : (rel.russian || rel.original || 'Смотреть'),
+                    url: episode.url
+                };
             });
 
             this.reset();
-            this.addItem('Плеер Dreamerscast', 'Выбор серии на странице релиза', function () {
-                var frame = $('<iframe>').attr({
-                    src: BASE + rel.url,
-                    title: 'Плеер Dreamerscast',
-                    allow: 'autoplay; fullscreen',
-                    allowfullscreen: 'allowfullscreen'
-                }).css({ width: '100%', height: '72vh', border: '0' });
-
-                Lampa.Modal.open({
-                    title: rel.russian || rel.original || 'Dreamerscast',
-                    size: 'full',
-                    html: frame,
-                    onBack: function () {
-                        Lampa.Modal.close();
-                        self.start();
-                    }
-                });
-            });
-
-            episodes.forEach(function (ep, i) {
+            queue.forEach(function (ep, i) {
                 self.addItem(ep.title, multi ? rel.russian : '', function () {
-                    var queue = episodes.map(function (e) {
-                        return { title: e.title, url: e.url };
-                    });
-                    var cur = { title: queue[i].title, url: queue[i].url, playlist: queue };
-                    Lampa.Player.play(cur);
-                    Lampa.Player.playlist(queue);
+                    self.playEpisode(queue, i);
                 });
             });
             this.finish();
         };
 
+        this.playEpisode = function (queue, index) {
+            if (streamRequest) return;
+
+            function play(playlist) {
+                if (Lampa.Activity.active().activity !== self.activity) return;
+                var episode = playlist[index];
+                Lampa.Player.play({ title: episode.title, url: episode.url, playlist: playlist });
+                Lampa.Player.playlist(playlist);
+            }
+
+            var lampac = String(Lampa.Storage.get('dreamerscast_lampac', '')).trim().replace(/\/+$/, '');
+            var token = String(Lampa.Storage.get('dreamerscast_media_token', '')).trim();
+            if (!lampac && !token) return play(queue);
+            if (!/^https?:\/\/[^/?#@\s\\]+(?:\/[^?#\s\\]*)?$/i.test(lampac) || !token) {
+                return Lampa.Noty.show('Укажи адрес Lampac и токен CorsMedia в настройках Dreamerscast');
+            }
+
+            streamRequest = $.ajax({
+                url: lampac + '/media',
+                type: 'POST',
+                contentType: 'application/json',
+                dataType: 'json',
+                timeout: 15000,
+                data: JSON.stringify({
+                    type: 'hls',
+                    auth_token: token,
+                    urls: queue.map(function (episode) { return episode.url; }),
+                    headers: { Referer: BASE + '/', Origin: BASE },
+                    useproxystream: false
+                })
+            }).done(function (data) {
+                var urls = data && data.urls;
+                if (!Array.isArray(urls) || urls.length !== queue.length || !urls.every(function (url) {
+                    return typeof url === 'string' && url.indexOf(lampac + '/proxy/') === 0;
+                })) {
+                    return Lampa.Noty.show('Lampac не вернул проксированный HLS. Проверь serverproxy.enable.');
+                }
+                play(queue.map(function (episode, i) {
+                    return { title: episode.title, url: urls[i] };
+                }));
+            }).fail(function (_, status) {
+                if (status !== 'abort') {
+                    Lampa.Noty.show('Не удалось подключиться к медиапрокси Lampac. Проверь адрес и токен CorsMedia.');
+                }
+            }).always(function () {
+                streamRequest = null;
+            });
+        };
+
         // ---------- UI ----------
         this.reset = function () {
-            items = [];
+
             last = null;
             html.empty();
         };
@@ -204,7 +248,7 @@
                 scroll.update(el, true);
             });
             html.append(el);
-            items.push(el);
+
         };
 
         this.finish = function () {
@@ -212,11 +256,12 @@
             this.start();
         };
 
-        this.empty = function () {
+        this.empty = function (message) {
             this.activity.loader(false);
             this.reset();
-            html.append('<div class="empty" style="padding:2em;text-align:center">Не удалось найти «' +
-                $('<i>').text(movie.title || movie.name || '').html() + '» на Dreamerscast</div>');
+            html.append($('<div class="empty" style="padding:2em;text-align:center"></div>').text(
+                message || 'Не удалось найти «' + (movie.title || movie.name || '') + '» на Dreamerscast'
+            ));
             scroll.append(html);
             this.start();
         };
@@ -252,9 +297,10 @@
         this.stop = function () {};
         this.destroy = function () {
             network.clear();
+            if (streamRequest) streamRequest.abort();
             scroll.destroy();
             html.remove();
-            items = [];
+
         };
     }
 

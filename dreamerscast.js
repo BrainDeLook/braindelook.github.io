@@ -8,11 +8,18 @@
 
     Lampa.Manifest.plugins = {
         type: 'video',
-        version: '1.1.1',
+        version: '1.1.2',
         name: 'Dreamerscast',
         description: 'Онлайн просмотр релизов команды Dream Cast',
         component: 'dreamerscast'
     };
+
+    var styles = document.createElement('style');
+    styles.textContent = [
+        '.dreamerscast .dreamerscast__item { margin: .5em 1.5em; padding: 1em 1.2em; border-radius: .5em; background: rgba(255,255,255,.08); }',
+        '.dreamerscast .dreamerscast__item.focus { background: rgba(255,255,255,.22); box-shadow: inset 0 0 0 .15em #fff; }'
+    ].join('\n');
+    document.head.appendChild(styles);
 
     function norm(s) {
         return (s || '').toLowerCase().replace(/ё/g, 'е').replace(/[^a-zа-я0-9]+/g, ' ').trim();
@@ -187,7 +194,7 @@
         };
 
         this.addItem = function (title, subtitle, onEnter) {
-            var el = $('<div class="selector dreamerscast__item" style="margin:.5em 1.5em;padding:1em 1.2em;background:rgba(255,255,255,.08);border-radius:.5em">' +
+            var el = $('<div class="selector dreamerscast__item">' +
                 '<div style="font-size:1.3em"></div><div style="opacity:.6;margin-top:.3em"></div></div>');
             el.children().eq(0).text(title);
             el.children().eq(1).text(subtitle || '');

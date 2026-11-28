@@ -8,7 +8,7 @@
 
     Lampa.Manifest.plugins = {
         type: 'video',
-        version: '1.3.0',
+        version: '1.3.1',
         name: 'Dreamerscast',
         description: 'Онлайн просмотр релизов команды Dream Cast',
         component: 'dreamerscast'
@@ -63,6 +63,9 @@
         var network = new Lampa.Reguest();
         var scroll = new Lampa.Scroll({ mask: true, over: true });
         var html = $('<div class="dreamerscast"></div>');
+        var viewport = scroll.render();
+        scroll.minus();
+        scroll.append(html[0]);
         var last;
         var movie = object.movie || {};
         var self = this;
@@ -207,9 +210,9 @@
 
             // ---------- UI ----------
         this.reset = function () {
-
             last = null;
             html.empty();
+            scroll.reset();
         };
 
         this.addItem = function (title, subtitle, onEnter, onLong) {
@@ -224,11 +227,9 @@
                 scroll.update(el, true);
             });
             html.append(el);
-
         };
 
         this.finish = function () {
-            scroll.append(html);
             this.start();
         };
 
@@ -238,8 +239,7 @@
             html.append($('<div class="empty" style="padding:2em;text-align:center"></div>').text(
                 message || 'Не удалось найти «' + (movie.title || movie.name || '') + '» на Dreamerscast'
             ));
-            scroll.append(html);
-            this.start();
+            this.finish();
         };
 
         // ---------- жизненный цикл компонента ----------
@@ -248,8 +248,9 @@
 
             Lampa.Controller.add('content', {
                 toggle: function () {
-                    Lampa.Controller.collectionSet(scroll.render());
-                    Lampa.Controller.collectionFocus(last || false, scroll.render());
+                    Lampa.Layer.update(viewport);
+                    Lampa.Controller.collectionSet(viewport);
+                    Lampa.Controller.collectionFocus(last || false, viewport);
                 },
                 left: function () {
                     if (Navigator.canmove('left')) Navigator.move('left');
@@ -268,7 +269,7 @@
             Lampa.Controller.toggle('content');
         };
 
-        this.render = function () { return scroll.render(); };
+        this.render = function () { return viewport; };
         this.pause = function () {};
         this.stop = function () {};
         this.destroy = function () {

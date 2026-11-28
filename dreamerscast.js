@@ -8,7 +8,7 @@
 
     Lampa.Manifest.plugins = {
         type: 'video',
-        version: '1.1.0',
+        version: '1.1.1',
         name: 'Dreamerscast',
         description: 'Онлайн просмотр релизов команды Dream Cast',
         component: 'dreamerscast'
@@ -109,6 +109,8 @@
 
         // ---------- страница релиза ----------
         this.loadRelease = function (rel) {
+            if (!/^\/home\/release\/[a-z0-9-]+\/?$/i.test(rel.url)) return this.empty();
+
             this.reset();
             this.activity.loader(true);
             this.release = rel;
@@ -117,7 +119,7 @@
             network.silent(BASE + rel.url, function (str) {
                 self.parseRelease(String(str));
             }, function () {
-                self.empty();
+                self.parseRelease('');
             }, false, { dataType: 'text' });
         };
 
@@ -136,8 +138,6 @@
                 }
             }
 
-            if (!playlist.length) return this.empty();
-
             this.activity.loader(false);
             var rel = this.release;
             var multi = playlist.length > 1;
@@ -147,6 +147,25 @@
             });
 
             this.reset();
+            this.addItem('Плеер Dreamerscast', 'Выбор серии на странице релиза', function () {
+                var frame = $('<iframe>').attr({
+                    src: BASE + rel.url,
+                    title: 'Плеер Dreamerscast',
+                    allow: 'autoplay; fullscreen',
+                    allowfullscreen: 'allowfullscreen'
+                }).css({ width: '100%', height: '72vh', border: '0' });
+
+                Lampa.Modal.open({
+                    title: rel.russian || rel.original || 'Dreamerscast',
+                    size: 'full',
+                    html: frame,
+                    onBack: function () {
+                        Lampa.Modal.close();
+                        self.start();
+                    }
+                });
+            });
+
             episodes.forEach(function (ep, i) {
                 self.addItem(ep.title, multi ? rel.russian : '', function () {
                     var queue = episodes.map(function (e) {
@@ -163,6 +182,7 @@
         // ---------- UI ----------
         this.reset = function () {
             items = [];
+            last = null;
             html.empty();
         };
 
